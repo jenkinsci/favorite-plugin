@@ -14,6 +14,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import jenkins.model.Jenkins;
+import net.sf.json.JSONArray;
+import net.sf.json.JSONObject;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.WebRequest;
 import org.htmlunit.WebResponse;
@@ -142,9 +144,22 @@ class FavoritesPluginTest {
         return client.loadWebResponse(req);
     }
 
-    private boolean hasFavoriteAction(HtmlPage page) {
-        return page.querySelectorAll("span.task-link-text").stream()
-                .anyMatch(e -> "Favorite".equals(e.getTextContent()));
+    private boolean hasFavoriteAction(HtmlPage page) throws Exception {
+        // Classic job page: the action is rendered as a side panel link
+        if (page.querySelectorAll("span.task-link-text").stream()
+                .anyMatch(e -> "Favorite".equals(e.getTextContent()))) {
+            return true;
+        }
+        // New job page: the action is part of the app bar overflow menu, loaded from contextMenu?menu-only=true
+        JenkinsRule.WebClient client = (JenkinsRule.WebClient) page.getWebClient();
+        URL url = new URL(page.getUrl(), "contextMenu?menu-only=true");
+        WebResponse response = client.loadWebResponse(new WebRequest(url));
+        if (response.getStatusCode() != 200) {
+            return false;
+        }
+        JSONArray items = JSONObject.fromObject(response.getContentAsString()).optJSONArray("items");
+        return items != null && items.stream()
+                .anyMatch(e -> e instanceof JSONObject o && "Favorite".equals(o.optString("displayName")));
     }
 
     @Extension
