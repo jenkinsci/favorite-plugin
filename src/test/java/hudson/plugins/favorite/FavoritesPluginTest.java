@@ -6,16 +6,18 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.Extension;
+import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.User;
 import hudson.plugins.favorite.listener.FavoriteListener;
+import hudson.plugins.favorite.project.FavoriteProjectAction;
+import hudson.security.ACL;
+import hudson.security.ACLContext;
 import java.net.URL;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import jenkins.model.Jenkins;
-import net.sf.json.JSONArray;
-import net.sf.json.JSONObject;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.WebRequest;
 import org.htmlunit.WebResponse;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.springframework.security.core.Authentication;
 
 @WithJenkins
 class FavoritesPluginTest {
@@ -48,7 +51,7 @@ class FavoritesPluginTest {
 
     @Test
     void testToggleFavoriteAnonymous() throws Exception {
-        rule.createFreeStyleProject("cats");
+        FreeStyleProject cats = rule.createFreeStyleProject("cats");
         try (JenkinsRule.WebClient client = rule.createWebClient()) {
             WebResponse response = requestToggleFavorite(client, "cats", false);
             assertEquals(403, response.getStatusCode());
@@ -59,22 +62,20 @@ class FavoritesPluginTest {
             assertEquals(0, root.querySelectorAll("svg.icon-fav-inactive").size());
 
             // verify favorite action not available
-            HtmlPage cats = client.goTo("job/cats/");
-            assertFalse(hasFavoriteAction(cats));
+            assertFalse(hasFavoriteAction(cats, Jenkins.ANONYMOUS2));
         }
     }
 
     @Test
     void testToggleFavorite() throws Exception {
         rule.createFreeStyleProject("dogs");
-        Item cats = rule.createFreeStyleProject("cats");
+        FreeStyleProject cats = rule.createFreeStyleProject("cats");
         User bob = User.getById("bob", true);
         assertFalse(Favorites.isFavorite(bob, cats));
         try (JenkinsRule.WebClient client = rule.createWebClient()) {
             client.login("bob", "bob");
             // verify favorite action available
-            HtmlPage catsPage = client.goTo("job/cats/");
-            assertTrue(hasFavoriteAction(catsPage));
+            assertTrue(hasFavoriteAction(cats, bob.impersonate2()));
 
             // add favorite
             WebResponse res = requestToggleFavorite(client, "cats", false);
@@ -144,22 +145,15 @@ class FavoritesPluginTest {
         return client.loadWebResponse(req);
     }
 
-    private boolean hasFavoriteAction(HtmlPage page) throws Exception {
-        // Classic job page: the action is rendered as a side panel link
-        if (page.querySelectorAll("span.task-link-text").stream()
-                .anyMatch(e -> "Favorite".equals(e.getTextContent()))) {
-            return true;
+    /**
+     * The job page only renders actions with a URL, so check the action as the given user
+     * instead of scraping a particular job page layout.
+     */
+    private static boolean hasFavoriteAction(FreeStyleProject project, Authentication auth) {
+        try (ACLContext ignored = ACL.as2(auth)) {
+            FavoriteProjectAction action = project.getAction(FavoriteProjectAction.class);
+            return action != null && action.getUrlName() != null;
         }
-        // New job page: the action is part of the app bar overflow menu, loaded from contextMenu?menu-only=true
-        JenkinsRule.WebClient client = (JenkinsRule.WebClient) page.getWebClient();
-        URL url = new URL(page.getUrl(), "contextMenu?menu-only=true");
-        WebResponse response = client.loadWebResponse(new WebRequest(url));
-        if (response.getStatusCode() != 200) {
-            return false;
-        }
-        JSONArray items = JSONObject.fromObject(response.getContentAsString()).optJSONArray("items");
-        return items != null && items.stream()
-                .anyMatch(e -> e instanceof JSONObject o && "Favorite".equals(o.optString("displayName")));
     }
 
     @Extension
