@@ -18,10 +18,10 @@ import org.htmlunit.HttpMethod;
 import org.htmlunit.WebRequest;
 import org.htmlunit.WebResponse;
 import org.htmlunit.html.DomElement;
-import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.Actions;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -59,7 +59,7 @@ class FavoritesPluginTest {
 
             // verify favorite action not available
             HtmlPage cats = client.goTo("job/cats/");
-            assertFalse(hasFavoriteAction(cats));
+            assertFalse(Actions.hasAction(cats, "Favorite"));
         }
     }
 
@@ -73,7 +73,7 @@ class FavoritesPluginTest {
             client.login("bob", "bob");
             // verify favorite action available
             HtmlPage catsPage = client.goTo("job/cats/");
-            assertTrue(hasFavoriteAction(catsPage));
+            assertTrue(Actions.hasAction(catsPage, "Favorite"));
 
             // add favorite
             WebResponse res = requestToggleFavorite(client, "cats", false);
@@ -141,21 +141,6 @@ class FavoritesPluginTest {
         URL url = client.createCrumbedUrl(path);
         WebRequest req = new WebRequest(url, HttpMethod.POST);
         return client.loadWebResponse(req);
-    }
-
-    private boolean hasFavoriteAction(HtmlPage page) throws Exception {
-        HtmlElement overflowButton = page.querySelector("[data-testid='app-bar-overflow-button']");
-        // TODO can be removed after baseline is above https://github.com/jenkinsci/jenkins/pull/27447
-        if (overflowButton == null) {
-            return page.querySelectorAll("span.task-link-text").stream()
-                    .anyMatch(e -> "Favorite".equals(e.getTextContent()));
-        }
-        overflowButton.focus();
-        overflowButton.click();
-        page.getWebClient().waitForBackgroundJavaScript(5000);
-        // The Favorite action runs JavaScript, so it is rendered as a button rather than a link
-        return page.querySelectorAll("a, button").stream()
-                .anyMatch(e -> "Favorite".equals(e.asNormalizedText()));
     }
 
     @Extension
