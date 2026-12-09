@@ -6,13 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.Extension;
-import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.User;
 import hudson.plugins.favorite.listener.FavoriteListener;
-import hudson.plugins.favorite.project.FavoriteProjectAction;
-import hudson.security.ACL;
-import hudson.security.ACLContext;
 import java.net.URL;
 import java.util.Arrays;
 import java.util.List;
@@ -22,13 +18,13 @@ import org.htmlunit.HttpMethod;
 import org.htmlunit.WebRequest;
 import org.htmlunit.WebResponse;
 import org.htmlunit.html.DomElement;
+import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
-import org.springframework.security.core.Authentication;
 
 @WithJenkins
 class FavoritesPluginTest {
@@ -51,7 +47,7 @@ class FavoritesPluginTest {
 
     @Test
     void testToggleFavoriteAnonymous() throws Exception {
-        FreeStyleProject cats = rule.createFreeStyleProject("cats");
+        rule.createFreeStyleProject("cats");
         try (JenkinsRule.WebClient client = rule.createWebClient()) {
             WebResponse response = requestToggleFavorite(client, "cats", false);
             assertEquals(403, response.getStatusCode());
@@ -62,20 +58,22 @@ class FavoritesPluginTest {
             assertEquals(0, root.querySelectorAll("svg.icon-fav-inactive").size());
 
             // verify favorite action not available
-            assertFalse(hasFavoriteAction(cats, Jenkins.ANONYMOUS2));
+            HtmlPage cats = client.goTo("job/cats/");
+            assertFalse(hasFavoriteAction(cats));
         }
     }
 
     @Test
     void testToggleFavorite() throws Exception {
         rule.createFreeStyleProject("dogs");
-        FreeStyleProject cats = rule.createFreeStyleProject("cats");
+        Item cats = rule.createFreeStyleProject("cats");
         User bob = User.getById("bob", true);
         assertFalse(Favorites.isFavorite(bob, cats));
         try (JenkinsRule.WebClient client = rule.createWebClient()) {
             client.login("bob", "bob");
             // verify favorite action available
-            assertTrue(hasFavoriteAction(cats, bob.impersonate2()));
+            HtmlPage catsPage = client.goTo("job/cats/");
+            assertTrue(hasFavoriteAction(catsPage));
 
             // add favorite
             WebResponse res = requestToggleFavorite(client, "cats", false);
@@ -145,15 +143,19 @@ class FavoritesPluginTest {
         return client.loadWebResponse(req);
     }
 
-    /**
-     * The job page only renders actions with a URL, so check the action as the given user
-     * instead of scraping a particular job page layout.
-     */
-    private static boolean hasFavoriteAction(FreeStyleProject project, Authentication auth) {
-        try (ACLContext ignored = ACL.as2(auth)) {
-            FavoriteProjectAction action = project.getAction(FavoriteProjectAction.class);
-            return action != null && action.getUrlName() != null;
+    private boolean hasFavoriteAction(HtmlPage page) throws Exception {
+        HtmlElement overflowButton = page.querySelector("[data-testid='app-bar-overflow-button']");
+        // TODO can be removed after baseline is above https://github.com/jenkinsci/jenkins/pull/27447
+        if (overflowButton == null) {
+            return page.querySelectorAll("span.task-link-text").stream()
+                    .anyMatch(e -> "Favorite".equals(e.getTextContent()));
         }
+        overflowButton.focus();
+        overflowButton.click();
+        page.getWebClient().waitForBackgroundJavaScript(5000);
+        // The Favorite action runs JavaScript, so it is rendered as a button rather than a link
+        return page.querySelectorAll("a, button").stream()
+                .anyMatch(e -> "Favorite".equals(e.asNormalizedText()));
     }
 
     @Extension
