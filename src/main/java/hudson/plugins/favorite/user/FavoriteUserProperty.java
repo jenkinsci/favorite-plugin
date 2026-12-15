@@ -55,8 +55,6 @@ public class FavoriteUserProperty extends UserProperty implements Action {
 
     private ConcurrentMap<String, Boolean> data = new ConcurrentHashMap<>();
 
-    private transient long lastValidated = 0;
-
     /**
      * Use {#getAllFavorites()}
      * @return unmodifiable favorites job set
@@ -84,7 +82,7 @@ public class FavoriteUserProperty extends UserProperty implements Action {
      */
     public Set<String> getAllFavorites() {
         removeFavoritesWhichDoNotExist();
-        return Maps.filterEntries( data, input -> input != null && input.getValue() ).keySet();
+        return Maps.filterEntries( data, Map.Entry::getValue).keySet();
     }
 
     /**
@@ -135,7 +133,7 @@ public class FavoriteUserProperty extends UserProperty implements Action {
 
     public boolean isJobFavorite(String job) {
         Boolean favorite;
-        return ((favorite = data.get(job)) != null) ? favorite : false;
+        return (favorite = data.get(job)) != null && favorite;
     }
 
     /**
