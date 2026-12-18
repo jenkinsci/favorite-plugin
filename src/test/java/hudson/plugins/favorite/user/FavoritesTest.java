@@ -9,11 +9,15 @@ import hudson.model.Item;
 import hudson.model.User;
 import hudson.plugins.favorite.Favorites;
 import hudson.plugins.favorite.Favorites.FavoriteException;
+import hudson.security.ACL;
+import hudson.security.ACLContext;
 import java.io.IOException;
 import java.util.List;
+import jenkins.model.Jenkins;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 @WithJenkins
@@ -66,6 +70,11 @@ class FavoritesTest {
     @Test
     void testGetFavorites() throws Exception {
         User user = User.getById("bob", true);
+        rule.jenkins.setSecurityRealm(rule.createDummySecurityRealm());
+        MockAuthorizationStrategy authorizationStrategy = new MockAuthorizationStrategy();
+        authorizationStrategy.grant(Jenkins.READ, Item.READ).everywhere().toAuthenticated();
+        rule.jenkins.setAuthorizationStrategy(authorizationStrategy);
+
         Item project1 = rule.createFreeStyleProject("project1");
         assertFalse(Favorites.hasFavorite(user, project1));
         assertFalse(Favorites.isFavorite(user, project1));
@@ -85,16 +94,18 @@ class FavoritesTest {
         assertTrue(Favorites.isFavorite(user, project2));
         assertTrue(Favorites.isFavorite(user, project3));
 
-        List<Item> favorites = ImmutableList.copyOf(Favorites.getFavorites(user));
-        assertFalse(favorites.contains(project1));
-        assertTrue(favorites.contains(project2));
-        assertTrue(favorites.contains(project3));
+        try (ACLContext old = ACL.as(user)) {
+            List<Item> favorites = ImmutableList.copyOf(Favorites.getFavorites(user));
+            assertFalse(favorites.contains(project1));
+            assertTrue(favorites.contains(project2));
+            assertTrue(favorites.contains(project3));
 
-        Favorites.removeFavorite(user, project3);
+            Favorites.removeFavorite(user, project3);
 
-        favorites = ImmutableList.copyOf(Favorites.getFavorites(user));
-        assertFalse(favorites.contains(project1));
-        assertTrue(favorites.contains(project2));
-        assertFalse(favorites.contains(project3));
+            favorites = ImmutableList.copyOf(Favorites.getFavorites(user));
+            assertFalse(favorites.contains(project1));
+            assertTrue(favorites.contains(project2));
+            assertFalse(favorites.contains(project3));
+        }
     }
 }

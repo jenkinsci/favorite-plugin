@@ -19,9 +19,11 @@ import hudson.plugins.favorite.listener.FavoriteListener;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Set;
+import jenkins.model.Jenkins;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 @WithJenkins
@@ -83,6 +85,10 @@ class FavoriteListenerTest {
         // GIVEN
         FreeStyleProject old = rule.createFreeStyleProject("Old project");
         User user = User.getById("bob", true);
+        rule.jenkins.setSecurityRealm(rule.createDummySecurityRealm());
+        MockAuthorizationStrategy authorizationStrategy = new MockAuthorizationStrategy();
+        authorizationStrategy.grant(Jenkins.READ, Item.READ).everywhere().toAuthenticated();
+        rule.jenkins.setAuthorizationStrategy(authorizationStrategy);
 
         FavoriteUserProperty property = user.getProperty(FavoriteUserProperty.class);
         Set<String> favorites = property.getAllFavorites();
@@ -104,6 +110,10 @@ class FavoriteListenerTest {
         // GIVEN
         FreeStyleProject old = rule.createFreeStyleProject("Old project");
         User user = User.getById("bob", true);
+        rule.jenkins.setSecurityRealm(rule.createDummySecurityRealm());
+        MockAuthorizationStrategy authorizationStrategy = new MockAuthorizationStrategy();
+        authorizationStrategy.grant(Jenkins.READ, Item.READ).everywhere().toAuthenticated();
+        rule.jenkins.setAuthorizationStrategy(authorizationStrategy);
 
         FavoriteUserProperty property = user.getProperty(FavoriteUserProperty.class);
         Set<String> favorites = property.getAllFavorites();

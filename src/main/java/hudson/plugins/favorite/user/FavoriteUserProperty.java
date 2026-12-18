@@ -9,6 +9,8 @@ import hudson.model.Item;
 import hudson.model.User;
 import hudson.model.UserProperty;
 import hudson.model.UserPropertyDescriptor;
+import hudson.security.ACL;
+import hudson.security.ACLContext;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -71,6 +73,10 @@ public class FavoriteUserProperty extends UserProperty implements Action {
     // Jelly usage only
     @Restricted(NoExternalUse.class)
     public List<Item> getFavoritesSortedByDisplayName() {
+        User currentUser = User.current();
+        if (currentUser == null || !Objects.equals(currentUser.getId(), user.getId())) {
+            return Collections.emptyList();
+        }
         final Jenkins jenkins = Jenkins.get();
         return getAllFavorites().stream().map(jenkins::getItemByFullName).filter(Objects::nonNull)
                 .sorted(Comparator.comparing(Item::getFullDisplayName, String.CASE_INSENSITIVE_ORDER)).toList();
@@ -169,23 +175,25 @@ public class FavoriteUserProperty extends UserProperty implements Action {
 
     private void removeFavoritesWhichDoNotExist() {
         Jenkins jenkins = Jenkins.get();
-        for (String fullName : Collections.unmodifiableSet(data.keySet())) {
-            try {
-                if (jenkins.getItemByFullName(fullName) == null) {
+        try (ACLContext old = ACL.as(getUser())) {
+            for (String fullName : Collections.unmodifiableSet(data.keySet())) {
+                try {
+                    if (jenkins.getItemByFullName(fullName) == null) {
+                        try {
+                            deleteFavourite(fullName);
+                        } catch (IOException e) {
+                            LOGGER.log(Level.SEVERE, "Could not purge favorite '" + fullName + "'", e);
+                        }
+                    }
+                } catch (AccessDeniedException ade) {
+                    // user has probably only discover permission, but not read permission
+                    // we cannot check if the job still exists, so delete from favorites
+                    LOGGER.log(Level.FINE, "Cannot check existence of favorite '" + fullName + "'", ade);
                     try {
                         deleteFavourite(fullName);
                     } catch (IOException e) {
                         LOGGER.log(Level.SEVERE, "Could not purge favorite '" + fullName + "'", e);
                     }
-                }
-            } catch (AccessDeniedException ade) {
-                // user has probably only discover permission, but not read permission
-                // we cannot check if the job still exists, so delete from favorites
-                LOGGER.log(Level.FINE, "Cannot check existence of favorite '" + fullName + "'", ade);
-                try {
-                    deleteFavourite(fullName);
-                } catch (IOException e) {
-                    LOGGER.log(Level.SEVERE, "Could not purge favorite '" + fullName + "'", e);
                 }
             }
         }
@@ -193,7 +201,7 @@ public class FavoriteUserProperty extends UserProperty implements Action {
 
     @Override
     public String getIconFileName() {
-        return "symbol-star plugin-ionicons-api";
+        return getUser().hasPermission(Jenkins.ADMINISTER) ? "symbol-star plugin-ionicons-api" : null;
     }
 
     @Override
