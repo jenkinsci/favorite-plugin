@@ -13,6 +13,9 @@ import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.User;
 import hudson.security.ACL;
+import java.util.List;
+import jenkins.model.Jenkins;
+import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
@@ -40,6 +43,7 @@ class FavoriteUserPropertyTest {
 
     @Test
     void testMigration() {
+        setupAuthorizationStrategy();
         property.favorites.add("foo");
         property.favorites.add("bar");
         property.favorites.add("baz");
@@ -59,6 +63,7 @@ class FavoriteUserPropertyTest {
 
     @Test
     void lazyDeletionGetAllFavorites() throws Exception {
+        setupAuthorizationStrategy();
         rule.createFolder("f").createProject(FreeStyleProject.class, "z");
 
         rule.createFreeStyleProject("d");
@@ -75,6 +80,7 @@ class FavoriteUserPropertyTest {
 
     @Test
     void lazyDeletionGetFavorites() throws Exception {
+        setupAuthorizationStrategy();
         rule.createFolder("f").createProject(FreeStyleProject.class, "z");
         rule.createFreeStyleProject("d");
 
@@ -107,5 +113,68 @@ class FavoriteUserPropertyTest {
             assertThat(property.isJobFavorite("read"), is(true));
             assertEquals(ImmutableSet.of("read"), ImmutableSet.copyOf(property.getAllFavorites()));
         }
+    }
+
+    @Test
+    void userCanOnlyAccessOwnFavorites() throws Exception {
+        rule.createFreeStyleProject("bobsJob");
+        rule.createFreeStyleProject("alicesJob");
+        MockAuthorizationStrategy authorizationStrategy = setupAuthorizationStrategy();
+        authorizationStrategy.grant(Jenkins.ADMINISTER).everywhere().to("admin");
+
+        User alice = User.getById("alice", true);
+        FavoriteUserProperty aliceProperty = new FavoriteUserProperty();
+        alice.addProperty(aliceProperty);
+        User admin = User.getById("admin", true);
+
+        property.addFavorite("bobsJob");
+        aliceProperty.addFavorite("alicesJob");
+
+        try (var context = ACL.as(bob)) {
+            assertEquals(List.of("bobsJob"), favoriteNames(property));
+            assertThat(aliceProperty.getFavoritesSortedByDisplayName().isEmpty(), is(true));
+        }
+        try (var context = ACL.as(alice)) {
+            assertEquals(List.of("alicesJob"), favoriteNames(aliceProperty));
+            assertThat(property.getFavoritesSortedByDisplayName().isEmpty(), is(true));
+        }
+        try (var context = ACL.as(admin)) {
+            assertThat(property.getFavoritesSortedByDisplayName().isEmpty(), is(true));
+            assertThat(aliceProperty.getFavoritesSortedByDisplayName().isEmpty(), is(true));
+        }
+
+        try (JenkinsRule.WebClient client = rule.createWebClient()) {
+            client.getOptions().setThrowExceptionOnFailingStatusCode(false);
+
+            HtmlPage anonymous = client.goTo("user/bob/favorites/");
+            assertTrue(anonymous.getUrl().getPath().endsWith("/login"));
+            assertFalse(anonymous.getWebResponse().getContentAsString().contains("bobsJob"));
+
+            client.login("bob");
+            HtmlPage own = client.goTo("user/bob/favorites/");
+            assertEquals(200, own.getWebResponse().getStatusCode());
+            assertTrue(own.getWebResponse().getContentAsString().contains("bobsJob"));
+
+            assertEquals(403, client.goTo("user/alice/favorites/").getWebResponse().getStatusCode());
+        }
+
+        try (JenkinsRule.WebClient client = rule.createWebClient()) {
+            client.login("admin");
+            HtmlPage bobsPage = client.goTo("user/bob/favorites/");
+            assertEquals(200, bobsPage.getWebResponse().getStatusCode());
+            assertFalse(bobsPage.getWebResponse().getContentAsString().contains("bobsJob"));
+        }
+    }
+
+    private static List<String> favoriteNames(FavoriteUserProperty p) {
+        return p.getFavoritesSortedByDisplayName().stream().map(Item::getFullName).toList();
+    }
+
+    private MockAuthorizationStrategy setupAuthorizationStrategy() {
+        rule.jenkins.setSecurityRealm(rule.createDummySecurityRealm());
+        MockAuthorizationStrategy authorizationStrategy = new MockAuthorizationStrategy();
+        authorizationStrategy.grant(Jenkins.READ, Item.READ).everywhere().toAuthenticated();
+        rule.jenkins.setAuthorizationStrategy(authorizationStrategy);
+        return authorizationStrategy;
     }
 }
