@@ -201,7 +201,7 @@ public class FavoriteUserProperty extends UserProperty implements Action {
 
     @Override
     public String getIconFileName() {
-        return getUser().hasPermission(Jenkins.ADMINISTER) ? "symbol-star plugin-ionicons-api" : null;
+        return getUser().hasPermission(Jenkins.ADMINISTER) ? "symbol-star-outline plugin-ionicons-api" : null;
     }
 
     @Override

@@ -5,17 +5,27 @@
     <l:main-panel width="narrow">
       <l:app-bar title="${it.getDisplayName()}" />
       <st:adjunct includes="hudson.plugins.favorite.assets"/>
-      <div class="fup-favorite-dev">
-        <j:forEach var="favorite" items="${it.favoritesSortedByDisplayName}">
-          <div class="fup-favorite-row">
-            <a href="#" class="favorite-toggle fup__icon" data-full-name="${favorite.fullName}" data-fav="true" tooltip="Toggle Favorite">
-              <l:icon src="symbol-star plugin-ionicons-api" class="icon-fav-active icon-sm jenkins-!-color-yellow"/>
-              <l:icon src="symbol-star-outline plugin-ionicons-api" class="icon-fav-inactive icon-sm jenkins-hidden"/>
-            </a>
-            <a href="${it.descriptor.toItemUrl(favorite)}" class="jenkins-!-margin-left-1">${favorite.fullDisplayName}</a>
+      <j:set var="favorites" value="${it.favoritesSortedByDisplayName}"/>
+      <j:choose>
+        <j:when test="${empty(favorites)}">
+          <l:notice title="${%No favorites}" icon="symbol-star-outline plugin-ionicons-api">
+            ${%Favorite an item to see it here.}
+          </l:notice>
+        </j:when>
+        <j:otherwise>
+          <div class="fup-favorite-dev">
+            <j:forEach var="favorite" items="${favorites}">
+              <div class="fup-favorite-row">
+                <a href="#" class="favorite-toggle fup__icon" data-full-name="${favorite.fullName}" data-fav="true" tooltip="Toggle Favorite">
+                  <l:icon src="symbol-star plugin-ionicons-api" class="icon-fav-active icon-sm jenkins-!-color-yellow"/>
+                  <l:icon src="symbol-star-outline plugin-ionicons-api" class="icon-fav-inactive icon-sm jenkins-hidden"/>
+                </a>
+                <a href="${it.descriptor.toItemUrl(favorite)}" class="jenkins-!-margin-left-1">${favorite.fullDisplayName}</a>
+              </div>
+            </j:forEach>
           </div>
-        </j:forEach>
-      </div>
+        </j:otherwise>
+      </j:choose>
     </l:main-panel>
   </l:layout>
 </j:jelly>
